@@ -269,7 +269,7 @@
     </div>
 </div>
 
-<script>
+<script nonce="{{ csp_nonce() }}">
 var lastFocusedNoteInput = null;
 var ticketfilterModalLabels = {
     addTitle: {{ __('Add filter pattern', 'ticketfilter')|json_encode|raw }},

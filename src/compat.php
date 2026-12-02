@@ -87,3 +87,36 @@ function ticketfilter_reset_cache(): void
         (new \Glpi\Cache\CacheManager())->resetAllCaches();
     }
 }
+
+/**
+ * Ensures the Twig `csp_nonce()` function is resolvable on GLPI < 11.0.15 and < 12.0.4.
+ *
+ * GLPI added `csp_nonce()` in 11.0.15 and 12.0.4 (and enforces CSP unconditionally in 13.0).
+ * Because `Html::header()` initializes Twig extensions before plugin controllers render,
+ * registering an undefined-function callback avoids Twig LogicException on older cores while
+ * allowing GLPI Core's native `csp_nonce()` to take precedence whenever present.
+ *
+ * @param object $twig Twig Environment instance.
+ * @return void
+ */
+function ticketfilter_ensure_twig_csp_nonce(object $twig): void
+{
+    static $registeredIds = [];
+
+    if (!method_exists($twig, 'registerUndefinedFunctionCallback') || !class_exists(\Twig\TwigFunction::class)) {
+        return;
+    }
+
+    $objectId = spl_object_id($twig);
+    if (isset($registeredIds[$objectId])) {
+        return;
+    }
+    $registeredIds[$objectId] = true;
+
+    $twig->registerUndefinedFunctionCallback(static function (string $name) {
+        if ($name === 'csp_nonce') {
+            return new \Twig\TwigFunction('csp_nonce', static fn(): string => '');
+        }
+        return false;
+    });
+}

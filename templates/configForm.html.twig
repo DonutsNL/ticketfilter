@@ -138,7 +138,7 @@
 }
 </style>
 
-<script>
+<script nonce="{{ csp_nonce() }}">
 window.TicketFilterPopoverManager = {
     activePopoverInstance: null,
     activePopoverEl: null,
@@ -169,7 +169,7 @@ window.TicketFilterPopoverManager = {
         if (!content) return null;
 
         const popoverInstance = new bootstrap.Popover(el, Object.assign({
-            sanitize: false,
+            sanitize: true,
             trigger: 'manual',
             customClass: customClass,
             html: html,

@@ -1,5 +1,8 @@
 # Changelog
 
+## 2.0.4
+- Completed GLPI Content Security Policy (CSP) nonce compliance and GLPI 11, 12, and 13 compatibility: added `nonce="{{ csp_nonce() }}"` to all 4 Twig `<script>` blocks (`configForm.html.twig`, `simulator_tab.html.twig`, `audit_tab.html.twig`, `pattern_modal.html.twig`), registered `ticketfilter_ensure_twig_csp_nonce()` in `src/compat.php` so GLPI `< 11.0.15` / `< 12.0.4` resolve `csp_nonce()` cleanly after `Html::header()` while GLPI `11.0.15+`, `12.0.4+`, and `13.0+` use core's native `csp_nonce()`, enabled Bootstrap popover HTML sanitization (`sanitize: true`), extended `PLUGIN_TICKETFILTER_MAX_GLPI` to `13.9.99`, and added Twig AST/nonce and GLPI 13 runtime checks to `BackwardCompatibilityAndCspTest`.
+
 ## 2.0.3
 - Fixed fatal `TypeError` in `FilterPattern::canView()` and related right-check methods under GLPI 11 with `strict_types=1`: cast `Session::haveRight()` bitwise integer return values explicitly to `bool` and aligned `canUpdate()`, `canDelete()`, and `canPurge()` with `'config'` `UPDATE` permissions.
 - Made plugin fully compatible with GLPI Content Security Policy (CSP): declared `'csp_compliant' => true` in `plugin_version_ticketfilter()`, migrated all inline `onclick` handlers and `javascript:void(0)` links in configuration, modal, and simulator Twig templates to `data-*` attributes with delegated event listeners, and eliminated `.innerHTML` DOM assignments in favor of safe DOM construction.

@@ -357,7 +357,11 @@ final class TicketFilterController extends AbstractController
         Html::header(__('TicketFilter Configuration', 'ticketfilter'), $_SERVER['PHP_SELF'], 'config', 'plugins');
 
         if (class_exists(TemplateRenderer::class)) {
-            echo TemplateRenderer::getInstance()->render('@ticketfilter/configForm.html.twig', $templateVars);
+            $renderer = TemplateRenderer::getInstance();
+            if (method_exists($renderer, 'getEnvironment') && function_exists('ticketfilter_ensure_twig_csp_nonce')) {
+                ticketfilter_ensure_twig_csp_nonce($renderer->getEnvironment());
+            }
+            echo $renderer->render('@ticketfilter/configForm.html.twig', $templateVars);
         } else {
             $this->renderFallbackHtml($templateVars);
         }

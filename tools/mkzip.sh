@@ -7,8 +7,8 @@
 #
 #  This script is part of the TicketFilter package for GLPI.
 
-OLDVERSION='2.0.2'
-NEWVERSION='2.0.3'
+OLDVERSION='2.0.3'
+NEWVERSION='2.0.4'
 
 # Figure out what the GLPIpath is.
 FULLPATH=$(readlink -f "$0")
@@ -17,7 +17,9 @@ GLPIPATH="${FULLPATH%$KNOWN_SUFFIX}"
 
 # Verify GLPIPATH points to a directory.
 if [ -d "$GLPIPATH" ]; then
-	find "$GLPIPATH/ticketfilter" -type f -name "*.php" -not -path "*/vendor/*" -exec sed -i -E "s/\b$OLDVERSION\b/$NEWVERSION/g" {} +
+	find "$GLPIPATH/ticketfilter" -type f -name "*.php" -not -path "*/vendor/*" -exec sed -i -E \
+		-e "s/(@version[[:space:]]+)$OLDVERSION/\1$NEWVERSION/g" \
+		-e "s/(PLUGIN_TICKETFILTER_VERSION',[[:space:]]*')$OLDVERSION/\1$NEWVERSION/g" {} +
 
 	# Run automated tests and verify success before release
 	echo "Running automated test suite..."

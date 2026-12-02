@@ -62,8 +62,8 @@ assertCondition(
 assertCondition(
     isset($versionInfo['requirements']['glpi']['min'], $versionInfo['requirements']['glpi']['max'])
         && version_compare((string) $versionInfo['requirements']['glpi']['min'], '11.0.0', '<=')
-        && version_compare((string) $versionInfo['requirements']['glpi']['max'], '12.0.0', '>='),
-    'plugin_version_ticketfilter() declares backward-compatible GLPI 11 and GLPI 12 version range'
+        && version_compare((string) $versionInfo['requirements']['glpi']['max'], '13.0.0', '>'),
+    'plugin_version_ticketfilter() declares backward- and forward-compatible GLPI 11, 12, and 13 version range'
 );
 
 // 2. Verify isolated GLPI 11 runtime compatibility (untyped $rightname + bitwise int Session::haveRight())
@@ -179,6 +179,17 @@ assertCondition(
         . ($rc12 !== 0 ? ' [output: ' . implode(' | ', $out12) . ']' : '')
 );
 
+// 3b. Verify isolated GLPI 13 runtime compatibility (typed string $rightname + unconditional CSP readiness)
+$glpi13Probe = str_replace("define('GLPI_VERSION', '12.0.0');", "define('GLPI_VERSION', '13.0.0');", $glpi12Probe);
+$out13 = [];
+$rc13  = 0;
+exec('php -r ' . escapeshellarg($glpi13Probe) . ' -- ' . escapeshellarg($pluginRoot) . ' 2>&1', $out13, $rc13);
+assertCondition(
+    $rc13 === 0,
+    'Isolated GLPI 13 probe passes (typed string $rightname and bool Session::haveRight() under strict_types=1)'
+        . ($rc13 !== 0 ? ' [output: ' . implode(' | ', $out13) . ']' : '')
+);
+
 // 4. Verify backward-compatible facade classes remain loadable
 assertCondition(class_exists(\GlpiPlugin\Ticketfilter\Filter::class), 'Backward-compatible facade GlpiPlugin\\Ticketfilter\\Filter exists');
 assertCondition(class_exists(\GlpiPlugin\Ticketfilter\FilterPattern::class), 'Backward-compatible facade GlpiPlugin\\Ticketfilter\\FilterPattern exists');
@@ -189,16 +200,26 @@ $templateViolations = [];
 $templateIter = new RecursiveIteratorIterator(
     new RecursiveDirectoryIterator($pluginRoot . '/templates', FilesystemIterator::SKIP_DOTS)
 );
-$inlineHandlerRegex = '/\bon(?:click|dblclick|mousedown|mouseup|mouseover|mouseout|change|input|submit|reset|focus|blur|keyup|keydown|keypress|load|error)\s*=/i';
-$jsUrlRegex         = '/javascript\s*:/i';
-$unsafeDomSinkRegex = '/\.(?:innerHTML|outerHTML)\s*=|insertAdjacentHTML\s*\(|document\.write\s*\(/i';
+$inlineHandlerRegex  = '/\bon(?:click|dblclick|mousedown|mouseup|mouseover|mouseout|change|input|submit|reset|focus|blur|keyup|keydown|keypress|load|error)\s*=/i';
+$jsUrlRegex          = '/javascript\s*:/i';
+$unsafeDomSinkRegex  = '/\.(?:innerHTML|outerHTML)\s*=|insertAdjacentHTML\s*\(|document\.write\s*\(/i';
+$deprecatedCspRegex  = '/(?:\bHtml::(?:addConfirmationOnAction|getConfirmationOnActionScript|link|printCleanArray)\s*\(|\$\.globalEval\s*\(|\bshowHideDiv\s*\(|[\'"]on_change[\'"]\s*=>|[\'"]confirmaction[\'"]\s*=>)/';
 
 foreach ($templateIter as $file) {
     if (!$file->isFile() || !str_ends_with($file->getFilename(), '.twig')) {
         continue;
     }
     $relPath = ltrim(str_replace($pluginRoot, '', $file->getPathname()), '/');
+    $content = (string) file_get_contents($file->getPathname());
     $lines   = file($file->getPathname(), FILE_IGNORE_NEW_LINES) ?: [];
+
+    if (preg_match_all('/<script\b[^>]*>/i', $content, $scriptTags)) {
+        foreach ($scriptTags[0] as $scriptTag) {
+            if (!preg_match('/\bnonce="\s*\{\{\s*csp_nonce\(\)\s*\}\}\s*"/', $scriptTag)) {
+                $templateViolations[] = "$relPath contains <script> tag missing nonce=\"{{ csp_nonce() }}\": $scriptTag";
+            }
+        }
+    }
 
     foreach ($lines as $idx => $line) {
         $lineNo = $idx + 1;
@@ -211,14 +232,68 @@ foreach ($templateIter as $file) {
         if (preg_match($unsafeDomSinkRegex, $line)) {
             $templateViolations[] = "$relPath:$lineNo contains unsafe DOM HTML sink";
         }
+        if (preg_match($deprecatedCspRegex, $line)) {
+            $templateViolations[] = "$relPath:$lineNo contains deprecated GLPI CSP helper";
+        }
     }
 }
 
 assertCondition(
     count($templateViolations) === 0,
-    'All Twig templates are 100% CSP-compliant (zero inline handlers, zero javascript: URLs, zero innerHTML sinks)'
+    'All Twig templates are 100% CSP-compliant (all <script> tags carry nonce="{{ csp_nonce() }}", zero inline handlers, zero javascript: URLs, zero innerHTML sinks)'
         . (count($templateViolations) > 0 ? ' [' . implode('; ', $templateViolations) . ']' : '')
 );
+
+// 5b. Runtime Twig verification: ensure `ticketfilter_ensure_twig_csp_nonce()` supports pre-11.0.15/12.0.4 cores AND native GLPI 11.0.15+/12.0.4+/13.0+ cores
+if (class_exists(\Twig\Environment::class) && class_exists(\Twig\Loader\FilesystemLoader::class)) {
+    $templatesDir = $pluginRoot . '/templates';
+    $legacyLoader = new \Twig\Loader\FilesystemLoader();
+    $legacyLoader->addPath($templatesDir, 'ticketfilter');
+    $legacyTwig = new \Twig\Environment($legacyLoader);
+    $legacyTwig->addFunction(new \Twig\TwigFunction('__', static fn(string $s): string => $s));
+
+    // Lock ExtensionSet::$initialized = true as Html::header() does before controller rendering
+    $legacyTwig->getFunctions();
+    ticketfilter_ensure_twig_csp_nonce($legacyTwig);
+
+    $renderedFallback = $legacyTwig->createTemplate('<script nonce="{{ csp_nonce() }}"></script>')->render();
+    assertCondition(
+        $renderedFallback === '<script nonce=""></script>',
+        'Twig fallback resolves csp_nonce() to empty string after ExtensionSet initialization on GLPI < 11.0.15 / < 12.0.4'
+    );
+
+    $astParseOk = true;
+    $astError   = '';
+    foreach ($templateIter as $file) {
+        if (!$file->isFile() || !str_ends_with($file->getFilename(), '.twig')) {
+            continue;
+        }
+        try {
+            $src = new \Twig\Source((string) file_get_contents($file->getPathname()), $file->getFilename());
+            $legacyTwig->parse($legacyTwig->tokenize($src));
+        } catch (\Throwable $t) {
+            $astParseOk = false;
+            $astError   = $file->getFilename() . ': ' . $t->getMessage();
+            break;
+        }
+    }
+    assertCondition(
+        $astParseOk,
+        'All Twig templates parse cleanly under pre-11.0.15 / pre-12.0.4 Twig environment' . ($astError !== '' ? " [$astError]" : '')
+    );
+
+    $nativeTwig = new \Twig\Environment(new \Twig\Loader\ArrayLoader([
+        'test.twig' => '<script nonce="{{ csp_nonce() }}"></script>',
+    ]));
+    $nativeTwig->addFunction(new \Twig\TwigFunction('csp_nonce', static fn(): string => 'glpi13-nonce-abc'));
+    $nativeTwig->getFunctions();
+    ticketfilter_ensure_twig_csp_nonce($nativeTwig);
+
+    assertCondition(
+        $nativeTwig->render('test.twig') === '<script nonce="glpi13-nonce-abc"></script>',
+        'Native GLPI csp_nonce() takes precedence on GLPI 11.0.15+, 12.0.4+, and 13.0+'
+    );
+}
 
 // 6. Static scan: enforce zero PHP-emitted <script> tags, inline handlers, or uncast Session::haveRight() returns
 $phpViolations = [];
@@ -267,18 +342,22 @@ $xmlPath = $pluginRoot . '/ticketfilter.xml';
 $xml     = @simplexml_load_file($xmlPath);
 assertCondition($xml !== false, 'ticketfilter.xml is well-formed XML');
 
-$compatViolations   = [];
-$activeVersionComps = [];
+$compatViolations     = [];
+$latestPublishedNum   = '';
+$latestPublishedComps = [];
 if ($xml !== false && isset($xml->versions->version)) {
     foreach ($xml->versions->version as $versionNode) {
         $num = trim((string) $versionNode->num);
+        if ($latestPublishedNum === '') {
+            $latestPublishedNum = $num;
+        }
         foreach ($versionNode->compatibility as $compatNode) {
             $compat = trim((string) $compatNode);
             if (!preg_match('/^~\d+\.\d+\.\d+$/', $compat)) {
                 $compatViolations[] = "$num has non-tilde compatibility '$compat'";
             }
-            if ($num === PLUGIN_TICKETFILTER_VERSION) {
-                $activeVersionComps[] = $compat;
+            if ($num === $latestPublishedNum) {
+                $latestPublishedComps[] = $compat;
             }
         }
     }
@@ -286,9 +365,11 @@ if ($xml !== false && isset($xml->versions->version)) {
 
 assertCondition(
     count($compatViolations) === 0
-        && in_array('~11.0.0', $activeVersionComps, true)
-        && in_array('~12.0.0', $activeVersionComps, true),
-    'ticketfilter.xml declares individual ~11.0.0 and ~12.0.0 compatibility tags for version ' . PLUGIN_TICKETFILTER_VERSION
+        && $latestPublishedNum !== ''
+        && version_compare(PLUGIN_TICKETFILTER_VERSION, $latestPublishedNum, '>=')
+        && in_array('~11.0.0', $latestPublishedComps, true)
+        && in_array('~12.0.0', $latestPublishedComps, true),
+    'ticketfilter.xml declares individual ~11.0.0 and ~12.0.0 compatibility tags for latest published version ' . $latestPublishedNum
         . (count($compatViolations) > 0 ? ' [' . implode('; ', $compatViolations) . ']' : '')
 );
 
