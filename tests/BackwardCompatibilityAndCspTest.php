@@ -262,4 +262,34 @@ assertCondition(
         . (count($phpViolations) > 0 ? ' [' . implode('; ', $phpViolations) . ']' : '')
 );
 
+// 7. Verify ticketfilter.xml Marketplace compatibility descriptor uses individual ~X.Y.Z series tags
+$xmlPath = $pluginRoot . '/ticketfilter.xml';
+$xml     = @simplexml_load_file($xmlPath);
+assertCondition($xml !== false, 'ticketfilter.xml is well-formed XML');
+
+$compatViolations   = [];
+$activeVersionComps = [];
+if ($xml !== false && isset($xml->versions->version)) {
+    foreach ($xml->versions->version as $versionNode) {
+        $num = trim((string) $versionNode->num);
+        foreach ($versionNode->compatibility as $compatNode) {
+            $compat = trim((string) $compatNode);
+            if (!preg_match('/^~\d+\.\d+\.\d+$/', $compat)) {
+                $compatViolations[] = "$num has non-tilde compatibility '$compat'";
+            }
+            if ($num === PLUGIN_TICKETFILTER_VERSION) {
+                $activeVersionComps[] = $compat;
+            }
+        }
+    }
+}
+
+assertCondition(
+    count($compatViolations) === 0
+        && in_array('~11.0.0', $activeVersionComps, true)
+        && in_array('~12.0.0', $activeVersionComps, true),
+    'ticketfilter.xml declares individual ~11.0.0 and ~12.0.0 compatibility tags for version ' . PLUGIN_TICKETFILTER_VERSION
+        . (count($compatViolations) > 0 ? ' [' . implode('; ', $compatViolations) . ']' : '')
+);
+
 echo "BackwardCompatibilityAndCspTest completed successfully!\n\n";

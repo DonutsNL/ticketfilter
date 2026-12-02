@@ -44,6 +44,7 @@ We structure `ticketfilter` around modular services, strict security controls, a
    - Explicit scalar casts (`(bool)`, `(int)`) on all untyped GLPI 11 Core method returns (`Session::haveRight()`, `Session::getLoginUserID()`, `CommonDBTM` mutations) under `declare(strict_types=1)`.
    - Full Content Security Policy (CSP) compliance (`'csp_compliant' => true` in `plugin_version_ticketfilter()`): zero inline event handlers (`onclick`, `onchange`, etc.), zero `javascript:` URLs, zero raw `<script>` printed from PHP, and zero `.innerHTML` DOM sinks; all UI interactions use `data-*` attributes and delegated event listeners inside literal Twig `<script>` blocks.
    - Dual-core compatibility and CSP compliance are continuously gated by `tests/BackwardCompatibilityAndCspTest.php`.
+   - Marketplace catalog descriptor (`ticketfilter.xml`): declare one tilde `<compatibility>` tag per supported GLPI series (`~11.0.0` and `~12.0.0`) inside each `<version>` block—never compound `>=... <...` range expressions, which the GLPI Marketplace API filters out.
    - Dual interface support: Twig-based configuration with tabbed views for Patterns, Simulator, System Diagnostics, and Audit Log.
    - Automated log cleanup via GLPI `CronTask`.
 
